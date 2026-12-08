@@ -31,6 +31,21 @@ button { cursor: pointer; }
 .exit-button:hover { border-color: #c18070; color: #a94a38; }
 .library-toggle { padding: 9px 13px; border: 1px solid #d4afa3; border-radius: 9px; background: #fff7f2; color: #943d30; font-size: 12px; font-weight: 750; }
 .library-toggle:hover { background: #fcece3; }
+.discover-dialog { width: min(680px, calc(100% - 32px)); max-height: 84vh; max-height: 84dvh; padding: 22px; border: 1px solid #e3d6ca; border-radius: 20px; background: #fffcf7; color: var(--ink); box-shadow: 0 24px 80px #38241e3b; }
+.discover-dialog::backdrop { background: #3b2b2359; }
+.discover-heading, .discover-filters, .discover-actions { display: flex; align-items: center; gap: 10px; }
+.discover-heading { justify-content: space-between; margin-bottom: 15px; }
+.discover-heading h2 { margin: 0; font: 700 24px var(--serif); }
+.discover-filters { font-size: 13px; }
+.discover-filters select { padding: 7px 10px; border: 1px solid #ded7ca; border-radius: 8px; background: #fff; color: var(--ink); font: inherit; }
+.discover-hint { margin: 12px 0; color: var(--muted); font-size: 12px; line-height: 1.6; }
+.discover-list { display: grid; gap: 1px; margin: 0; padding: 0; list-style: none; }
+.discover-list li { display: flex; justify-content: space-between; align-items: center; gap: 10px; padding: 12px 0; border-top: 1px solid #ece2d8; }
+.discover-list strong { display: block; overflow-wrap: anywhere; font-size: 14px; line-height: 1.45; }
+.discover-list small { display: block; margin-top: 4px; color: var(--muted); }
+.discover-actions { flex: none; }
+.discover-actions a, .discover-actions button { padding: 7px 9px; border: 1px solid #d4afa3; border-radius: 8px; background: #fff7f2; color: #943d30; font-size: 12px; font-weight: 750; text-decoration: none; }
+.discover-actions button { border-color: #ded7ca; background: #f9f4ec; color: #655c4e; }
 .workspace { display: grid; grid-template-columns: minmax(0, 1.14fr) minmax(390px, .86fr); gap: clamp(38px, 5vw, 86px); padding: 54px 0 58px; align-items: start; }
 .editor { min-width: 0; padding-top: 10px; }
 .eyebrow { display: flex; align-items: center; gap: 8px; height: 9px; color: var(--red); }
@@ -204,6 +219,12 @@ footer { padding: 18px 0 34px; border-top: 1px solid #ded7cb; color: #958c80; fo
   .brand-mark { width: 30px; height: 30px; }
   .brand-mark::before { left: 15px; }
   .brand-mark::after { left: 15px; }
+  .topbar-actions { flex: none; gap: 6px; }
+  .topbar-actions .library-toggle { padding: 7px 8px; white-space: nowrap; }
+  .brand { min-width: 0; }
+  .brand-mark { flex: none; }
+  .discover-dialog { padding: 16px; }
+  .discover-list li { align-items: flex-start; flex-direction: column; }
   .workspace { padding: 39px 0 38px; gap: 27px; }
   h1 { margin-top: 16px; font-size: clamp(39px, 9.4vw, 50px); }
   .intro { font-size: 12px; margin-bottom: 25px; }
@@ -224,7 +245,8 @@ footer { padding: 18px 0 34px; border-top: 1px solid #ded7cb; color: #958c80; fo
   .result span { overflow-wrap: anywhere; }
   .result-actions { flex-direction: row; flex-wrap: wrap; }
   .result-actions button { flex: 1 1 120px; min-width: 0; }
-  .android-app .brand strong { max-width: clamp(105px, 38vw, 177px); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .android-app .topbar { height: auto; min-height: 75px; gap: 10px; padding: 12px 0; flex-wrap: wrap; }
+  .android-app .brand strong { max-width: 177px; line-height: 1.18; }
   .library-view { padding: 33px 0 45px; }
   .library-heading { align-items: start; flex-direction: column; gap: 17px; }
   .library-heading h1 { font-size: 39px; }

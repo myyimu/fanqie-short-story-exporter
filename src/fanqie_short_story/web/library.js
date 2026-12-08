@@ -3,6 +3,8 @@
   if (!bridge) return;
 
   const toggle = document.getElementById('library-toggle');
+  const updateButton = document.getElementById('update-button');
+  const backgroundStatus = document.getElementById('background-download-status');
   const workspace = document.querySelector('.workspace');
   const library = document.getElementById('library-view');
   const listView = document.getElementById('library-list-view');
@@ -28,6 +30,22 @@
 
   document.body.classList.add('android-app');
   toggle.hidden = false;
+  if (typeof bridge.checkForUpdate === 'function') {
+    updateButton.hidden = false;
+    updateButton.addEventListener('click', () => bridge.checkForUpdate());
+  }
+
+  window.onAndroidUpdateBusy = busy => {
+    updateButton.disabled = busy;
+    updateButton.textContent = busy ? '更新中…' : '检查更新';
+  };
+
+  window.onAndroidBackgroundDownloads = ({ pending, failure }) => {
+    const message = pending ? `${pending} 个后台下载待完成` : failure;
+    backgroundStatus.hidden = !message;
+    backgroundStatus.textContent = message;
+    backgroundStatus.classList.toggle('is-error', !pending && Boolean(failure));
+  };
 
   function showMessage(text, isError = false) {
     for (const message of messages) {
@@ -59,6 +77,7 @@
   window.showAndroidExportView = () => showView('export');
   window.showAndroidLibraryView = () => showView('library');
   window.handleAndroidBack = () => {
+    if (window.closeDiscoverView?.()) return true;
     if (view === 'reader') showView(readerOrigin);
     else if (view === 'archive') showView('library');
     else if (view === 'library') showView('export');

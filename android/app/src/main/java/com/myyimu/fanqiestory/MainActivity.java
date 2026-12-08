@@ -1,6 +1,7 @@
 package com.myyimu.fanqiestory;
 
 import android.app.Activity;
+import android.app.AlertDialog;
 import android.content.ActivityNotFoundException;
 import android.content.Intent;
 import android.content.SharedPreferences;
@@ -11,13 +12,21 @@ import android.os.Build;
 import android.os.Bundle;
 import android.provider.DocumentsContract;
 import android.provider.OpenableColumns;
+import android.provider.Settings;
 import android.webkit.JavascriptInterface;
 import android.webkit.WebResourceRequest;
 import android.webkit.WebResourceResponse;
 import android.webkit.WebView;
 import android.webkit.WebViewClient;
+import android.widget.Toast;
 
+import androidx.browser.customtabs.CustomTabsIntent;
+import androidx.core.content.FileProvider;
+import androidx.lifecycle.LiveData;
+import androidx.lifecycle.Observer;
 import androidx.webkit.WebViewAssetLoader;
+import androidx.work.WorkInfo;
+import androidx.work.WorkManager;
 
 import com.chaquo.python.PyObject;
 import com.chaquo.python.Python;
@@ -43,6 +52,7 @@ import java.util.concurrent.Executors;
 public class MainActivity extends Activity {
     private static final int CREATE_DOCUMENT_REQUEST = 1001;
     private static final int IMPORT_DOCUMENT_REQUEST = 1002;
+    private static final int ALLOW_UPDATE_INSTALL_REQUEST = 1003;
     private static final int MAX_READER_BYTES = 4 * 1024 * 1024;
     private static final int MAX_ARCHIVE_BYTES = 100 * 1024 * 1024;
     private static final String ASSET_HOST = "appassets.androidplatform.net";
@@ -60,6 +70,10 @@ public class MainActivity extends Activity {
     private Uri lastSaveUri;
     private DownloadHistory downloadHistory;
     private ArchiveSession archiveSession;
+    private LiveData<List<WorkInfo>> backgroundDownloads;
+    private final Observer<List<WorkInfo>> backgroundDownloadObserver = this::onBackgroundDownloads;
+    private List<WorkInfo> previousDownloads;
+    private boolean updating;
 
     private static final class ArchiveSession {
         final String id;
@@ -125,6 +139,8 @@ public class MainActivity extends Activity {
                 if (APP_URL.equals(url)) {
                     pageReady = true;
                     deliverSharedText();
+                    showBackgroundDownloadStatus(previousDownloads);
+                    setUpdating(updating);
                 }
             }
         });
@@ -132,6 +148,9 @@ public class MainActivity extends Activity {
         setContentView(webView);
         acceptSharedText(getIntent());
         webView.loadUrl(APP_URL);
+        backgroundDownloads = WorkManager.getInstance(this)
+            .getWorkInfosByTagLiveData(SharedStoryDownload.TAG);
+        backgroundDownloads.observeForever(backgroundDownloadObserver);
     }
 
     @Override
@@ -171,7 +190,176 @@ public class MainActivity extends Activity {
             + JSONObject.quote(message) + "}");
     }
 
+    private void onBackgroundDownloads(List<WorkInfo> jobs) {
+        if (previousDownloads != null && pageReady) sendDownloads();
+        previousDownloads = jobs;
+        showBackgroundDownloadStatus(jobs);
+    }
+
+    private void showBackgroundDownloadStatus(List<WorkInfo> jobs) {
+        if (jobs == null) return;
+        int pending = 0;
+        long completedAt = 0;
+        String failure = "";
+        for (WorkInfo job : jobs) {
+            if (!job.getState().isFinished()) pending++;
+            long finished = job.getOutputData().getLong(SharedStoryDownload.COMPLETED_AT, 0);
+            if (finished > completedAt) {
+                completedAt = finished;
+                failure = job.getOutputData().getString(SharedStoryDownload.ERROR);
+            }
+        }
+        sendEvent("onAndroidBackgroundDownloads", "{\"pending\":" + pending
+            + ",\"failure\":" + JSONObject.quote(failure == null ? "" : failure) + "}");
+    }
+
+    private void checkForUpdate() {
+        if (updating || destroyed) return;
+        setUpdating(true);
+        worker.execute(() -> {
+            try {
+                AppUpdate.Release release = AppUpdate.check(this);
+                runOnUiThread(() -> {
+                    setUpdating(false);
+                    if (destroyed || isFinishing()) return;
+                    if (release == null) {
+                        showUpdateMessage("当前没有更新的正式 Android 安装包");
+                    } else {
+                        new AlertDialog.Builder(this)
+                            .setTitle("发现新版本 " + release.version)
+                            .setPositiveButton("下载并安装", (dialog, button) -> downloadUpdate(release))
+                            .setNegativeButton("取消", null)
+                            .show();
+                    }
+                });
+            } catch (IOException | RuntimeException error) {
+                runOnUiThread(() -> {
+                    setUpdating(false);
+                    showUpdateMessage("检查更新失败，请稍后再试");
+                });
+            }
+        });
+    }
+
+    private void downloadUpdate(AppUpdate.Release release) {
+        if (updating || destroyed) return;
+        setUpdating(true);
+        worker.execute(() -> {
+            try {
+                File apk = AppUpdate.download(this, release);
+                runOnUiThread(() -> {
+                    setUpdating(false);
+                    openUpdateInstaller(apk, true);
+                });
+            } catch (IOException | RuntimeException error) {
+                runOnUiThread(() -> {
+                    setUpdating(false);
+                    showUpdateMessage(error.getMessage() != null && error.getMessage().matches("[\\p{IsHan} ]+")
+                        ? error.getMessage() : "下载更新失败，请稍后再试");
+                });
+            }
+        });
+    }
+
+    private void setUpdating(boolean busy) {
+        updating = busy;
+        sendEvent("onAndroidUpdateBusy", Boolean.toString(busy));
+    }
+
+    private void showUpdateMessage(String message) {
+        if (!destroyed && !isFinishing()) Toast.makeText(this, message, Toast.LENGTH_LONG).show();
+    }
+
+    @SuppressWarnings("deprecation")
+    private void openUpdateInstaller(File apk, boolean allowPrompt) {
+        if (destroyed || isFinishing()) return;
+        if (!apk.isFile()) {
+            showUpdateMessage("更新文件已被清理，请重新检查更新");
+            return;
+        }
+        try {
+            if (Build.VERSION.SDK_INT >= 26 && !getPackageManager().canRequestPackageInstalls()) {
+                if (!allowPrompt) {
+                    showUpdateMessage("允许安装后即可继续更新");
+                    return;
+                }
+                Uri app = Uri.fromParts("package", getPackageName(), null);
+                new AlertDialog.Builder(this)
+                    .setTitle("允许安装应用更新")
+                    .setMessage("开启此应用的安装权限后，返回即可继续。")
+                    .setPositiveButton("去设置", (dialog, which) -> {
+                        try {
+                            startActivityForResult(new Intent(Settings.ACTION_MANAGE_UNKNOWN_APP_SOURCES, app),
+                                ALLOW_UPDATE_INSTALL_REQUEST);
+                        } catch (ActivityNotFoundException | SecurityException error) {
+                            showUpdateMessage("无法打开系统安装设置");
+                        }
+                    })
+                    .setNegativeButton("取消", null)
+                    .show();
+                return;
+            }
+            Uri uri = FileProvider.getUriForFile(this, getPackageName() + ".files", apk);
+            Intent install = new Intent(Intent.ACTION_VIEW);
+            install.setDataAndType(uri, "application/vnd.android.package-archive");
+            install.addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION);
+            startActivity(install);
+        } catch (ActivityNotFoundException | SecurityException | IllegalArgumentException error) {
+            showUpdateMessage("无法打开系统安装器");
+        }
+    }
+
     private final class AndroidBridge {
+        @JavascriptInterface
+        public void checkForUpdate() {
+            runOnUiThread(MainActivity.this::checkForUpdate);
+        }
+        @JavascriptInterface
+        public void discoverStories(String category) {
+            worker.execute(() -> {
+                String result;
+                try {
+                    result = Python.getInstance()
+                        .getModule("fanqie_short_story.android")
+                        .callAttr("discover_android_stories", category).toString();
+                } catch (Exception error) {
+                    result = "{\"error\":\"暂时读不到推荐列表，请稍后重试\"}";
+                }
+                String payload = result;
+                runOnUiThread(() -> sendEvent("onAndroidDiscoverResult", payload));
+            });
+        }
+
+        @JavascriptInterface
+        public void openStoryPage(String bookId) {
+            Uri page = storyPageUri(bookId);
+            if (page == null) return;
+            runOnUiThread(() -> {
+                try {
+                    CustomTabsIntent tab = new CustomTabsIntent.Builder()
+                        .setShowTitle(true)
+                        .setShareState(CustomTabsIntent.SHARE_STATE_ON)
+                        .build();
+                    tab.intent.addCategory(Intent.CATEGORY_BROWSABLE);
+                    tab.launchUrl(MainActivity.this, page);
+                } catch (ActivityNotFoundException error) {
+                    sendEvent("onAndroidDiscoverActionError", JSONObject.quote("未找到可打开作品页的浏览器。"));
+                }
+            });
+        }
+
+        @JavascriptInterface
+        public void shareStoryPage(String bookId) {
+            Uri page = storyPageUri(bookId);
+            if (page == null) return;
+            runOnUiThread(() -> {
+                Intent share = new Intent(Intent.ACTION_SEND);
+                share.setType("text/plain");
+                share.putExtra(Intent.EXTRA_TEXT, page.toString());
+                startActivity(Intent.createChooser(share, null));
+            });
+        }
+
         @JavascriptInterface
         public void startExport(String shareText, String formats, String images) {
             worker.execute(() -> prepareExport(shareText, formats, images));
@@ -241,6 +429,11 @@ public class MainActivity extends Activity {
         public void pickExistingFile() {
             runOnUiThread(() -> openImportPicker());
         }
+    }
+
+    private static Uri storyPageUri(String bookId) {
+        if (bookId == null || "0".equals(bookId) || !bookId.matches("[0-9]{1,24}")) return null;
+        return Uri.parse("https://fanqienovel.com/page/" + bookId);
     }
 
     private void prepareExport(String shareText, String formats, String images) {
@@ -638,6 +831,10 @@ public class MainActivity extends Activity {
     @Override
     protected void onActivityResult(int requestCode, int resultCode, Intent data) {
         super.onActivityResult(requestCode, resultCode, data);
+        if (requestCode == ALLOW_UPDATE_INSTALL_REQUEST) {
+            openUpdateInstaller(new File(getCacheDir(), "app-update/update.apk"), false);
+            return;
+        }
         if (requestCode == IMPORT_DOCUMENT_REQUEST) {
             if (resultCode == RESULT_OK && data != null && data.getData() != null) {
                 Uri selected = data.getData();
@@ -727,6 +924,7 @@ public class MainActivity extends Activity {
     protected void onDestroy() {
         destroyed = true;
         pageReady = false;
+        if (backgroundDownloads != null) backgroundDownloads.removeObserver(backgroundDownloadObserver);
         worker.execute(this::closeArchive);
         worker.shutdown();
         if (pendingFile != null && !isChangingConfigurations()) pendingFile.delete();

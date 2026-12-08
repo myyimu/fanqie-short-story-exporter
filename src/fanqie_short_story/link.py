@@ -20,7 +20,7 @@ SHARE_URL_IN_TEXT = re.compile(
 TRAILING_PUNCTUATION = ",.;:!?，。；：！？、)]}）】》」』"
 
 
-class _NoRedirect(HTTPRedirectHandler):
+class NoRedirect(HTTPRedirectHandler):
     def redirect_request(self, request, fp, code, msg, headers, newurl):
         return None
 
@@ -50,7 +50,7 @@ class ShareLink:
     forum_book_id: str
 
     @classmethod
-    def parse(cls, raw_url: str) -> "ShareLink":
+    def parse(cls, raw_url: str, *, use_shared_percent: bool = False) -> "ShareLink":
         parsed = urlsplit(raw_url.strip())
         if parsed.scheme != "https" or parsed.hostname != "changdunovel.com":
             raise ValueError("只支持 changdunovel.com 的 HTTPS 短故事分享链接")
@@ -87,8 +87,9 @@ class ShareLink:
             if not value.isascii() or not value.isdecimal():
                 raise ValueError(f"链接缺少有效的 {name}")
 
-        # Use the full share-page percentage for both the request header and Referer.
-        return cls(post_id, share_code, EXPORT_PERCENT, aid, version_code, forum_book_id)
+        # Use the same percentage in both the request header and Referer.
+        percent = input_percent if use_shared_percent else EXPORT_PERCENT
+        return cls(post_id, share_code, percent, aid, version_code, forum_book_id)
 
     @property
     def detail_url(self) -> str:
@@ -121,7 +122,9 @@ class ShareLink:
         return f"{ORIGIN}{SHARE_PATH}?{query}"
 
 
-def resolve_share_link(raw_url: str, *, timeout: float = 20) -> ShareLink:
+def resolve_share_link(
+    raw_url: str, *, timeout: float = 20, use_shared_percent: bool = False
+) -> ShareLink:
     """Accept a share URL inside copied text or inspect a short-link redirect."""
     found = extract_share_urls(raw_url)
     if len(found) > 1:
@@ -135,14 +138,14 @@ def resolve_share_link(raw_url: str, *, timeout: float = 20) -> ShareLink:
         or parsed.port is not None
         or not SHORT_PATH.fullmatch(parsed.path)
     ):
-        return ShareLink.parse(raw_url)
+        return ShareLink.parse(raw_url, use_shared_percent=use_shared_percent)
     if parsed.query or parsed.fragment:
         raise ValueError("短链接不能包含额外参数")
 
     short_url = f"{ORIGIN}{parsed.path}"
     request = Request(short_url, headers={"Accept": "text/html"})
     try:
-        with build_opener(_NoRedirect()).open(request, timeout=timeout):
+        with build_opener(NoRedirect()).open(request, timeout=timeout):
             raise ValueError("短链接没有返回有效的分享页跳转")
     except HTTPError as response:
         status = response.code
@@ -154,4 +157,4 @@ def resolve_share_link(raw_url: str, *, timeout: float = 20) -> ShareLink:
         raise ValueError("短链接访问失败或超时") from error
 
     # Inspect the redirect but never request the target with tracking identifiers.
-    return ShareLink.parse(urljoin(short_url, location))
+    return ShareLink.parse(urljoin(short_url, location), use_shared_percent=use_shared_percent)

@@ -59,7 +59,9 @@ android {
 }
 
 dependencies {
+    implementation 'androidx.browser:browser:1.8.0'
     implementation 'androidx.webkit:webkit:1.18.0'
+    implementation 'androidx.work:work-runtime:2.10.1'
 }
 
 chaquopy {

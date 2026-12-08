@@ -13,6 +13,7 @@ import java.util.UUID;
 final class DownloadHistory {
     private static final String PREFS_NAME = "download_history";
     private static final String ENTRIES_KEY = "entries_v1";
+    private static final Object LOCK = new Object();
 
     private final SharedPreferences preferences;
 
@@ -56,7 +57,13 @@ final class DownloadHistory {
         return null;
     }
 
-    synchronized boolean add(Uri uri, String name, String type) {
+    boolean add(Uri uri, String name, String type) {
+        synchronized (LOCK) {
+            return addEntry(uri, name, type);
+        }
+    }
+
+    private boolean addEntry(Uri uri, String name, String type) {
         try {
             JSONObject record = new JSONObject()
                 .put("id", UUID.randomUUID().toString())
@@ -78,7 +85,13 @@ final class DownloadHistory {
         }
     }
 
-    synchronized Uri remove(String id) {
+    Uri remove(String id) {
+        synchronized (LOCK) {
+            return removeEntry(id);
+        }
+    }
+
+    private Uri removeEntry(String id) {
         JSONArray updated = new JSONArray();
         JSONArray existing = entries();
         Uri removed = null;

@@ -17,6 +17,7 @@ from urllib.parse import quote
 
 from . import __version__
 from .client import DownloadError
+from .discover import DiscoverError, discover_stories
 from .exporter import load_export, render_export
 from .limits import MAX_SINGLE_EXPORT_BYTES
 
@@ -30,6 +31,7 @@ STATIC_TYPES = {
     "/app.css": "text/css; charset=utf-8",
     "/app.js": "text/javascript; charset=utf-8",
     "/library.js": "text/javascript; charset=utf-8",
+    "/discover.js": "text/javascript; charset=utf-8",
 }
 
 
@@ -186,9 +188,12 @@ class LocalHandler(BaseHTTPRequestHandler):
         self.end_headers()
         self.wfile.write(data)
 
-    def _error(self, status: int, message: str) -> None:
-        data = json.dumps({"error": message}, ensure_ascii=False).encode("utf-8")
+    def _send_json(self, status: int, payload: dict) -> None:
+        data = json.dumps(payload, ensure_ascii=False).encode("utf-8")
         self._send(status, data, "application/json; charset=utf-8")
+
+    def _error(self, status: int, message: str) -> None:
+        self._send_json(status, {"error": message})
 
     def do_GET(self) -> None:
         if not self._host_is_local():
@@ -211,7 +216,7 @@ class LocalHandler(BaseHTTPRequestHandler):
             self._error(404, "页面不存在")
 
     def do_POST(self) -> None:
-        if self.path not in {"/api/export", "/api/export-batch", "/api/shutdown"}:
+        if self.path not in {"/api/export", "/api/export-batch", "/api/discover", "/api/shutdown"}:
             self._error(404, "接口不存在")
             return
         if (
@@ -241,6 +246,9 @@ class LocalHandler(BaseHTTPRequestHandler):
             request = json.loads(self.rfile.read(size).decode("utf-8"))
             if not isinstance(request, dict):
                 raise ValueError("请求格式无效")
+            if self.path == "/api/discover":
+                self._send_json(200, {"items": discover_stories(request.get("category"))})
+                return
             if self.path == "/api/export-batch":
                 result = prepare_batch_export(
                     request.get("urls"), request.get("formats"), request.get("images")
@@ -254,6 +262,9 @@ class LocalHandler(BaseHTTPRequestHandler):
             return
         except (ValueError, DownloadError) as error:
             self._error(400, str(error))
+            return
+        except DiscoverError as error:
+            self._error(502, str(error))
             return
         except OSError:
             self._error(500, "保存文件时出错")

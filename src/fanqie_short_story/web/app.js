@@ -14,6 +14,7 @@ const token = document.querySelector('meta[name="local-token"]').content;
 const isAndroid = typeof window.AndroidExporter !== 'undefined';
 const maxBatchStories = 10;
 const shareUrlPattern = /https:\/\/changdunovel\.com\/[^\s<>"'“”‘’]+/gi;
+const workPagePattern = /https:\/\/fanqienovel\.com\/(?:page|reader)\/[0-9]+/i;
 const trailingPunctuation = /[.,;:!?，。；：！？、)\]}）】》」』]+$/u;
 let lastDownload = null;
 let androidRequest = null;
@@ -21,7 +22,12 @@ let androidRequest = null;
 if (isAndroid) document.getElementById('exit-button').hidden = true;
 
 window.setAndroidShareText = text => {
+  window.closeDiscoverView?.();
   window.showAndroidExportView?.();
+  if (!shareUrlsFromText(text).length && workPagePattern.test(text)) {
+    showError(missingShareLinkMessage(text));
+    return;
+  }
   urlField.value = text;
   urlField.dispatchEvent(new Event('input'));
 };
@@ -83,6 +89,11 @@ function shareUrlsFromText(text) {
   return (text.match(shareUrlPattern) || []).map(url => url.replace(trailingPunctuation, ''));
 }
 
+function missingShareLinkMessage(text) {
+  if (workPagePattern.test(text)) return '这是作品页地址。请在番茄 App 分享短故事，再粘贴分享链接。';
+  return '请先粘贴短故事分享链接或分享文案。';
+}
+
 function showError(message) {
   errorBox.textContent = message;
   errorBox.hidden = false;
@@ -135,6 +146,7 @@ document.getElementById('exit-button').addEventListener('click', async () => {
       cache: 'no-store',
     });
     document.querySelector('.workspace').hidden = true;
+    document.getElementById('discover-toggle').hidden = true;
     document.getElementById('exit-state').hidden = false;
     statusLine.textContent = '程序已退出，可以关闭页面。';
   } catch {
@@ -152,7 +164,7 @@ form.addEventListener('submit', async event => {
   const formats = [...document.querySelectorAll('input[name="format"]:checked')].map(input => input.value);
   const images = document.querySelector('input[name="images"]:checked').value;
   if (!urls.length) {
-    showError('请先粘贴短故事分享链接或分享文案。');
+    showError(missingShareLinkMessage(urlField.value));
     urlField.focus();
     return;
   }

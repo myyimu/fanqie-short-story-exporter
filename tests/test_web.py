@@ -204,6 +204,31 @@ class LocalServerTests(unittest.TestCase):
                 self.assertEqual(error.exception.code, 403)
             fetch.assert_not_called()
 
+    def test_discover_requires_local_request_and_serves_only_public_metadata(self):
+        row = {"genre": 8, "category": "悬疑灵异", "book_id": "7597347019119676441",
+               "book_name": "示例", "author": "作者", "relative_post_id": "123",
+               "share_token": "private-token"}
+        wrong_topic = {**row, "book_id": "10", "category": "都市日常"}
+        invalid_id = {**row, "book_id": "https://example.com"}
+        feed = json.dumps({"code": 0, "data": {"data": [row, wrong_topic, row, invalid_id]}})
+        url = self.server.origin + "/api/discover"
+        headers = {"Content-Type": "application/json", "X-Local-Token": self.server.token}
+        body = b'{"category": "suspense"}'
+
+        with patch("fanqie_short_story.discover.build_opener") as opener:
+            rejected = Request(url, data=body, headers={**headers, "Origin": "https://example.com"})
+            with self.assertRaises(HTTPError) as error:
+                urlopen(rejected, timeout=5)
+            self.assertEqual(error.exception.code, 403)
+            opener.assert_not_called()
+
+            opener.return_value.open.return_value.__enter__.return_value.read.return_value = feed.encode()
+            accepted = Request(url, data=body, headers={**headers, "Origin": self.server.origin})
+            with urlopen(accepted, timeout=5) as response:
+                self.assertEqual(json.load(response), {"items": [{
+                    "id": row["book_id"], "title": "示例", "author": "作者", "category": "悬疑灵异",
+                }]})
+
     def test_same_origin_request_downloads_without_echoing_private_url(self):
         request = Request(
             self.server.origin + "/api/export",

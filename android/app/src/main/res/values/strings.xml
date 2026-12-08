@@ -16,4 +16,5 @@
     <string name="export_button">下载故事</string>
     <string name="ready_status">准备好了</string>
     <string name="disclaimer">仅供学习与技术研究，请尊重作品版权与平台规则。</string>
+    <string name="share_download">加入后台下载</string>
 </resources>
