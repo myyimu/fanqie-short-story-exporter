@@ -13,15 +13,20 @@ import android.os.Bundle;
 import android.provider.DocumentsContract;
 import android.provider.OpenableColumns;
 import android.provider.Settings;
+import android.view.WindowManager;
 import android.webkit.JavascriptInterface;
 import android.webkit.WebResourceRequest;
 import android.webkit.WebResourceResponse;
 import android.webkit.WebView;
 import android.webkit.WebViewClient;
+import android.widget.FrameLayout;
 import android.widget.Toast;
 
 import androidx.browser.customtabs.CustomTabsIntent;
 import androidx.core.content.FileProvider;
+import androidx.core.graphics.Insets;
+import androidx.core.view.ViewCompat;
+import androidx.core.view.WindowInsetsCompat;
 import androidx.lifecycle.LiveData;
 import androidx.lifecycle.Observer;
 import androidx.webkit.WebViewAssetLoader;
@@ -110,7 +115,6 @@ public class MainActivity extends Activity {
             .build();
         webView = new WebView(this);
         webView.setBackgroundColor(Color.rgb(245, 240, 231));
-        webView.setFitsSystemWindows(true);
         webView.getSettings().setJavaScriptEnabled(true);
         webView.getSettings().setAllowFileAccess(false);
         webView.getSettings().setAllowContentAccess(false);
@@ -145,12 +149,33 @@ public class MainActivity extends Activity {
             }
         });
         webView.addJavascriptInterface(new AndroidBridge(), "AndroidExporter");
-        setContentView(webView);
+        attachWebView();
         acceptSharedText(getIntent());
         webView.loadUrl(APP_URL);
         backgroundDownloads = WorkManager.getInstance(this)
             .getWorkInfosByTagLiveData(SharedStoryDownload.TAG);
         backgroundDownloads.observeForever(backgroundDownloadObserver);
+    }
+
+    private void attachWebView() {
+        if (Build.VERSION.SDK_INT < 35) {
+            webView.setFitsSystemWindows(true);
+            setContentView(webView);
+            return;
+        }
+        getWindow().setSoftInputMode(WindowManager.LayoutParams.SOFT_INPUT_ADJUST_RESIZE);
+        FrameLayout content = new FrameLayout(this);
+        content.setBackgroundColor(Color.rgb(245, 240, 231));
+        content.addView(webView, new FrameLayout.LayoutParams(
+            FrameLayout.LayoutParams.MATCH_PARENT, FrameLayout.LayoutParams.MATCH_PARENT));
+        ViewCompat.setOnApplyWindowInsetsListener(content, (view, insets) -> {
+            Insets safeArea = insets.getInsets(WindowInsetsCompat.Type.systemBars()
+                | WindowInsetsCompat.Type.displayCutout() | WindowInsetsCompat.Type.ime());
+            view.setPadding(safeArea.left, safeArea.top, safeArea.right, safeArea.bottom);
+            return WindowInsetsCompat.CONSUMED;
+        });
+        setContentView(content);
+        ViewCompat.requestApplyInsets(content);
     }
 
     @Override
